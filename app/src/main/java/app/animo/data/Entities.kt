@@ -38,8 +38,8 @@ data class NotifEvent(
 )
 
 /**
- * Ítem a registrar. kind: MED (diarias), SUPP (suplementos), SUB (sustancias).
- * En MED y SUPP cada toque suma 1 y al pasar de [maxPerDay] vuelve a 0.
+ * Ítem a registrar. kind: MED (diarias), SUPP (estimulantes), SUB (sustancias), HAB (hábitos).
+ * Cada toque suma 1 y al pasar de [maxPerDay] vuelve a 0.
  */
 @Entity(tableName = "item")
 data class Item(
@@ -54,13 +54,19 @@ data class Item(
     val glyph: String get() = icon ?: when (kind) {
         MED -> "💊"
         SUPP -> "⚡"
-        else -> "•"
+        SUB -> "🚬"
+        else -> "✔️"
     }
 
     companion object {
         const val MED = "MED"
         const val SUPP = "SUPP"
         const val SUB = "SUB"
+        const val HAB = "HAB"
+
+        /** Bloques en el orden en que se muestran. */
+        val GROUPS = listOf(MED to "Diarias", SUPP to "Estimulantes", SUB to "Sustancias", HAB to "Hábitos")
+        fun groupName(kind: String) = GROUPS.firstOrNull { it.first == kind }?.second ?: kind
     }
 }
 

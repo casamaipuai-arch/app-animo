@@ -289,10 +289,7 @@ object Aggregator {
         }
         val supps = items.filter { it.kind == Item.SUPP }
         if (supps.isNotEmpty()) out["stim_units"] = supps.sumOf { logs[it.id]?.amount ?: 0.0 }
-        items.filter { it.kind != Item.SUB }.forEach { out["item_${it.id}"] = logs[it.id]?.amount ?: 0.0 }
-        if (dayLog?.subsAt != null) {
-            items.filter { it.kind == Item.SUB }.forEach { out["sub_${it.id}"] = logs[it.id]?.amount ?: 0.0 }
-        }
+        items.forEach { out["item_${it.id}"] = logs[it.id]?.amount ?: 0.0 }
         return out
     }
 

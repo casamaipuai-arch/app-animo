@@ -31,7 +31,7 @@ val METRICS = listOf(
     MetricDef("purchases", "Compras (MercadoPago)", ""),
     MetricDef("purchase_amount", "Monto gastado", "$"),
     MetricDef("meds_pct", "Diarias tomadas", "%"),
-    MetricDef("stim_units", "Suplementos (cafeína, estimulantes)", ""),
+    MetricDef("stim_units", "Estimulantes (cafeína, metilfenidato, armodafinilo)", ""),
 )
 
 object Stats {

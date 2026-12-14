@@ -13,8 +13,7 @@ App Android personal para seguir el estado de ánimo con datos medidos (no con l
 | Distancia, radio, horas fuera de casa, salidas nocturnas | Ubicación cada ~10 min (precisión balanceada) |
 | Mensajes recibidos y personas que escribieron | Notificaciones de WhatsApp (solo conteos y hashes) |
 | Compras y monto | Notificaciones de MercadoPago |
-| Diarias y suplementos | Dos notificaciones fijas con un botón por ítem: cada toque suma 1 y al pasar del máximo vuelve a 0 |
-| Sustancias | Notificación con días sin cada una y botón "Hoy nada" |
+| Diarias, estimulantes, sustancias y hábitos | Cuatro notificaciones fijas con un botón por ítem: cada toque suma 1 y al pasar del máximo vuelve a 0 |
 
 La pantalla "Señales" compara ayer contra la mediana de tus 28 días anteriores con un z robusto: (x − mediana) / (1,4826 · MAD). Las alertas y el puntaje por estado llegan en la fase 2, cuando haya base.
 

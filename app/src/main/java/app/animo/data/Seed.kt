@@ -16,12 +16,33 @@ object Seed {
         Def("Armodafinilo", Item.SUPP, 3, "⚡"),
     )
 
+    private val DEFAULTS_V3 = listOf(
+        Def("Tabaco", Item.SUB, 10, "🚬"),
+        Def("Porro", Item.SUB, 5, "🌿"),
+        Def("Unidad", Item.SUB, 10, "🍺"),
+        Def("Afectado", Item.SUB, 1, "😵‍💫"),
+        Def("Caminata", Item.HAB, 3, "🚶"),
+        Def("Ducha", Item.HAB, 2, "🚿"),
+        Def("Sentarse a comer", Item.HAB, 4, "🍽️"),
+        Def("Andrea", Item.HAB, 1, "🧹"),
+    )
+
     suspend fun ensure(ctx: Context) {
         val prefs = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("seeded_v2", false)) return
+        if (!prefs.getBoolean("seeded_v2", false)) {
+            apply(ctx, DEFAULTS)
+            prefs.edit().putBoolean("seeded_v2", true).apply()
+        }
+        if (!prefs.getBoolean("seeded_v3", false)) {
+            apply(ctx, DEFAULTS_V3)
+            prefs.edit().putBoolean("seeded_v3", true).apply()
+        }
+    }
+
+    private suspend fun apply(ctx: Context, defs: List<Def>) {
         val dao = Db.dao(ctx)
         val existing = dao.allItems()
-        for (d in DEFAULTS) {
+        for (d in defs) {
             val match = existing.firstOrNull { it.name.trim().equals(d.name, ignoreCase = true) }
             if (match != null) {
                 dao.updateItem(match.copy(kind = d.kind, maxPerDay = d.max, icon = d.icon, active = true))
@@ -31,7 +52,6 @@ object Seed {
                 )
             }
         }
-        prefs.edit().putBoolean("seeded_v2", true).apply()
     }
 }
 

@@ -27,14 +27,11 @@ import java.time.temporal.ChronoUnit
 
 /**
  * Notificaciones fijas:
- *  - "Diarias" y "Suplementos": una fila de botones por ítem; cada toque suma 1 y al pasar del máximo vuelve a 0.
- *  - "Sustancias": días sin cada una.
+ *  Diarias, Estimulantes, Sustancias y Hábitos: un botón por ítem; cada toque suma 1 y al pasar
+ *  del máximo vuelve a 0. Sustancias muestra además los días sin cada una.
  * Desde Android 14 se pueden deslizar: si se descartan, se vuelven a publicar al instante.
  */
 object Reminders {
-    private const val ID_MED = 100
-    private const val ID_SUB = 101
-    private const val ID_SUPP = 102
     private const val PER_ROW = 4
 
     const val ACTION_TAP = "app.animo.TAP"
@@ -51,33 +48,24 @@ object Reminders {
         val items = dao.activeItems()
         val counts = dao.logs(today.toString()).associate { it.itemId to it.amount }
 
-        counterNotification(ctx, nm, ID_MED, "Diarias", items.filter { it.kind == Item.MED }, counts)
-        counterNotification(ctx, nm, ID_SUPP, "Suplementos", items.filter { it.kind == Item.SUPP }, counts)
-
-        val subs = items.filter { it.kind == Item.SUB }
-        if (subs.isNotEmpty()) {
-            val parts = subs.map { s ->
-                val last = dao.lastUse(s.id) ?: s.createdDay
-                val days = ChronoUnit.DAYS.between(LocalDate.parse(last), today)
-                "${s.name}: $days d"
+        Item.GROUPS.forEachIndexed { i, (kind, title) ->
+            val group = items.filter { it.kind == kind }
+            var sub: String? = null
+            if (kind == Item.SUB && group.isNotEmpty()) {
+                val parts = mutableListOf<String>()
+                for (s in group) {
+                    val last = dao.lastUse(s.id) ?: s.createdDay
+                    parts += "${s.name.lowercase()} ${ChronoUnit.DAYS.between(LocalDate.parse(last), today)}"
+                }
+                sub = "Días sin: " + parts.joinToString(" · ")
             }
-            val dayLog = dao.dayLog(today.toString())
-            val due = LocalTime.now().hour >= Prefs.reminderHour(ctx)
-            val pending = dayLog?.subsAt == null && due
-            val b = base(ctx, ID_SUB)
-                .setContentTitle(if (pending) "Sustancias: registrá hoy" else "Días sin")
-                .setContentText(parts.joinToString(" · "))
-                .setStyle(NotificationCompat.BigTextStyle().bigText(parts.joinToString(" · ")))
-            if (pending) b.addAction(0, "Hoy nada", broadcast(ctx, ACTION_NOTHING, 9_000, null))
-            notify(nm, ID_SUB, b)
-        } else {
-            nm.cancel(ID_SUB)
+            counterNotification(ctx, nm, 100 + i, title, group, counts, sub)
         }
     }
 
     private fun counterNotification(
         ctx: Context, nm: NotificationManagerCompat, id: Int, title: String,
-        items: List<Item>, counts: Map<Long, Double>,
+        items: List<Item>, counts: Map<Long, Double>, subText: String?,
     ) {
         if (items.isEmpty()) { nm.cancel(id); return }
         val collapsed = RemoteViews(ctx.packageName, R.layout.notif_rows)
@@ -99,6 +87,7 @@ object Reminders {
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(collapsed)
             .setCustomBigContentView(expanded)
+        if (subText != null) b.setSubText(subText)
         notify(nm, id, b)
     }
 

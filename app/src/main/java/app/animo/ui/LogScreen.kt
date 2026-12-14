@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.animo.collect.Reminders
-import app.animo.data.DayLog
 import app.animo.data.Db
 import app.animo.data.Item
 import app.animo.data.ItemLog
@@ -47,10 +46,6 @@ fun LogScreen(modifier: Modifier) {
     fun set(item: Item, value: Double) {
         scope.launch(Dispatchers.IO) {
             dao.upsertLog(ItemLog(day.toString(), item.id, value))
-            if (item.kind == Item.SUB) {
-                val dl = dao.dayLog(day.toString())
-                dao.upsertDayLog(DayLog(day.toString(), dl?.medsAt, System.currentTimeMillis()))
-            }
             Reminders.ensure(ctx)
             Aggregator.compute(ctx, day)
         }
@@ -69,7 +64,7 @@ fun LogScreen(modifier: Modifier) {
             Text("No hay ítems activos. Agregalos en Ajustes.")
             return@Column
         }
-        listOf(Item.MED to "Diarias", Item.SUPP to "Suplementos", Item.SUB to "Sustancias (unidades)").forEach { (kind, title) ->
+        Item.GROUPS.forEach { (kind, title) ->
             val group = active.filter { it.kind == kind }
             if (group.isEmpty()) return@forEach
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
@@ -78,17 +73,16 @@ fun LogScreen(modifier: Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text("${item.glyph}  ${item.name}", modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = { set(item, (v - 1).coerceAtLeast(0.0)) }) { Text("−") }
-                    val max = if (item.kind == Item.SUB) "" else " / ${item.maxPerDay}"
-                    Text("%.0f$max".format(v), modifier = Modifier.padding(horizontal = 12.dp))
+                    Text("%.0f / %d".format(v, item.maxPerDay), modifier = Modifier.padding(horizontal = 12.dp))
                     OutlinedButton(onClick = {
-                        val next = if (item.kind != Item.SUB && v + 1 > item.maxPerDay) 0.0 else v + 1
+                        val next = if (v + 1 > item.maxPerDay) 0.0 else v + 1
                         set(item, next)
                     }) { Text("+") }
                 }
             }
         }
         Text(
-            "En la notificación, cada toque suma 1; al pasar del máximo vuelve a 0. Las diarias sin tocar cuentan como no tomadas.",
+            "En las notificaciones, cada toque suma 1; al pasar del máximo vuelve a 0. Las diarias sin tocar cuentan como no tomadas.",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 16.dp),
         )

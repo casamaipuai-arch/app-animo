@@ -131,19 +131,18 @@ fun SettingsScreen(modifier: Modifier) {
         }) { Text("Abrir info de la app") }
 
         // ---------- Ítems ----------
-        Section("Diarias, suplementos y sustancias")
+        Section("Diarias, estimulantes, sustancias y hábitos")
         val items by remember { dao.itemsFlow() }.collectAsState(initial = emptyList())
         items.forEach { item ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("${item.glyph}  ${item.name}")
-                    val kind = when (item.kind) { Item.MED -> "diaria"; Item.SUPP -> "suplemento"; else -> "sustancia" }
                     Text(
-                        if (item.kind == Item.SUB) kind else "$kind · máx ${item.maxPerDay}",
+                        "${Item.groupName(item.kind).lowercase()} · máx ${item.maxPerDay}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (item.kind != Item.SUB) {
+                run {
                     TextButton(onClick = {
                         scope.launch(Dispatchers.IO) {
                             dao.updateItem(item.copy(maxPerDay = (item.maxPerDay - 1).coerceAtLeast(1))); Reminders.ensure(ctx)
@@ -163,11 +162,14 @@ fun SettingsScreen(modifier: Modifier) {
         var name by remember { mutableStateOf("") }
         OutlinedTextField(
             value = name, onValueChange = { name = it },
-            label = { Text("Nombre (ej. omega 3, marihuana, bebida)") },
+            label = { Text("Nombre (ej. omega 3, mate, gimnasio)") },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
-        Row {
-            listOf(Item.MED to "+ Diaria", Item.SUPP to "+ Suplemento", Item.SUB to "+ Sustancia").forEach { (kind, label) ->
+        listOf(
+            listOf(Item.MED to "+ Diaria", Item.SUPP to "+ Estimulante"),
+            listOf(Item.SUB to "+ Sustancia", Item.HAB to "+ Hábito"),
+        ).forEach { pair -> Row {
+            pair.forEach { (kind, label) ->
                 OutlinedButton(
                     modifier = Modifier.padding(end = 6.dp, top = 8.dp),
                     onClick = {
@@ -180,16 +182,7 @@ fun SettingsScreen(modifier: Modifier) {
                     },
                 ) { Text(label) }
             }
-        }
-
-        // ---------- Recordatorio ----------
-        Section("Hora del aviso de sustancias")
-        var hour by remember { mutableIntStateOf(Prefs.reminderHour(ctx)) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { hour = (hour + 23) % 24; Prefs.setReminderHour(ctx, hour) }) { Text("−") }
-            Text("%02d:00".format(hour), modifier = Modifier.padding(horizontal = 16.dp))
-            OutlinedButton(onClick = { hour = (hour + 1) % 24; Prefs.setReminderHour(ctx, hour) }) { Text("+") }
-        }
+        } }
 
         // ---------- Casa ----------
         Section("Casa")
