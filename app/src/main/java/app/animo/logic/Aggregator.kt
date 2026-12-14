@@ -284,10 +284,12 @@ object Aggregator {
         val out = mutableMapOf<String, Double?>()
         val meds = items.filter { it.kind == Item.MED && it.active }
         if (meds.isNotEmpty() && d < Time.today()) {
-            // Si no se registró ese día, cuenta como no tomada.
-            val taken = if (dayLog?.medsAt == null) 0 else meds.count { (logs[it.id]?.amount ?: 0.0) > 0 }
-            out["meds_pct"] = 100.0 * taken / meds.size
+            // Diarias con al menos una toma registrada. Sin toques = no tomada.
+            out["meds_pct"] = 100.0 * meds.count { (logs[it.id]?.amount ?: 0.0) > 0 } / meds.size
         }
+        val supps = items.filter { it.kind == Item.SUPP }
+        if (supps.isNotEmpty()) out["stim_units"] = supps.sumOf { logs[it.id]?.amount ?: 0.0 }
+        items.filter { it.kind != Item.SUB }.forEach { out["item_${it.id}"] = logs[it.id]?.amount ?: 0.0 }
         if (dayLog?.subsAt != null) {
             items.filter { it.kind == Item.SUB }.forEach { out["sub_${it.id}"] = logs[it.id]?.amount ?: 0.0 }
         }

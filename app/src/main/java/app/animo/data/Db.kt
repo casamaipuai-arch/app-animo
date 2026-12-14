@@ -7,6 +7,8 @@ import android.util.Base64
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -17,11 +19,18 @@ import javax.crypto.spec.GCMParameterSpec
 
 @Database(
     entities = [StepSample::class, LocSample::class, NotifEvent::class, Item::class, ItemLog::class, DayLog::class, Daily::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
+}
+
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE item ADD COLUMN maxPerDay INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE item ADD COLUMN icon TEXT")
+    }
 }
 
 object Db {
@@ -38,6 +47,7 @@ object Db {
         val pass = DbKey.get(ctx)
         return Room.databaseBuilder(ctx, AppDb::class.java, "animo.db")
             .openHelperFactory(SupportOpenHelperFactory(pass))
+            .addMigrations(MIGRATION_1_2)
             .build()
     }
 }

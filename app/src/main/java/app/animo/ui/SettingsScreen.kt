@@ -126,14 +126,30 @@ fun SettingsScreen(modifier: Modifier) {
         )
 
         // ---------- Ítems ----------
-        Section("Medicación, suplementos y sustancias")
+        Section("Diarias, suplementos y sustancias")
         val items by remember { dao.itemsFlow() }.collectAsState(initial = emptyList())
         items.forEach { item ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "${item.name}  ·  ${if (item.kind == Item.MED) "medicación" else "sustancia"}",
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text("${item.glyph}  ${item.name}")
+                    val kind = when (item.kind) { Item.MED -> "diaria"; Item.SUPP -> "suplemento"; else -> "sustancia" }
+                    Text(
+                        if (item.kind == Item.SUB) kind else "$kind · máx ${item.maxPerDay}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (item.kind != Item.SUB) {
+                    TextButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            dao.updateItem(item.copy(maxPerDay = (item.maxPerDay - 1).coerceAtLeast(1))); Reminders.ensure(ctx)
+                        }
+                    }) { Text("−") }
+                    TextButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            dao.updateItem(item.copy(maxPerDay = item.maxPerDay + 1)); Reminders.ensure(ctx)
+                        }
+                    }) { Text("+") }
+                }
                 Switch(checked = item.active, onCheckedChange = { on ->
                     scope.launch(Dispatchers.IO) { dao.updateItem(item.copy(active = on)); Reminders.ensure(ctx) }
                 })
@@ -142,17 +158,17 @@ fun SettingsScreen(modifier: Modifier) {
         var name by remember { mutableStateOf("") }
         OutlinedTextField(
             value = name, onValueChange = { name = it },
-            label = { Text("Nombre (ej. litio 300 mg, marihuana, bebida)") },
+            label = { Text("Nombre (ej. omega 3, marihuana, bebida)") },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         Row {
-            listOf(Item.MED to "+ Medicación", Item.SUB to "+ Sustancia").forEach { (kind, label) ->
+            listOf(Item.MED to "+ Diaria", Item.SUPP to "+ Suplemento", Item.SUB to "+ Sustancia").forEach { (kind, label) ->
                 OutlinedButton(
-                    modifier = Modifier.padding(end = 8.dp, top = 8.dp),
+                    modifier = Modifier.padding(end = 6.dp, top = 8.dp),
                     onClick = {
                         val n = name.trim()
                         if (n.isNotEmpty()) scope.launch(Dispatchers.IO) {
-                            dao.insertItem(Item(name = n, kind = kind, createdDay = Time.today().toString()))
+                            dao.insertItem(Item(name = n, kind = kind, maxPerDay = 3, createdDay = Time.today().toString()))
                             Reminders.ensure(ctx)
                             withContext(Dispatchers.Main) { name = "" }
                         }
@@ -162,7 +178,7 @@ fun SettingsScreen(modifier: Modifier) {
         }
 
         // ---------- Recordatorio ----------
-        Section("Hora del recordatorio")
+        Section("Hora del aviso de sustancias")
         var hour by remember { mutableIntStateOf(Prefs.reminderHour(ctx)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { hour = (hour + 23) % 24; Prefs.setReminderHour(ctx, hour) }) { Text("−") }

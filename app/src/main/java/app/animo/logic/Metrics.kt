@@ -30,7 +30,8 @@ val METRICS = listOf(
     MetricDef("wa_senders", "Personas que te escribieron", ""),
     MetricDef("purchases", "Compras (MercadoPago)", ""),
     MetricDef("purchase_amount", "Monto gastado", "$"),
-    MetricDef("meds_pct", "Medicación tomada", "%"),
+    MetricDef("meds_pct", "Diarias tomadas", "%"),
+    MetricDef("stim_units", "Suplementos (cafeína, estimulantes)", ""),
 )
 
 object Stats {

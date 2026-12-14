@@ -52,6 +52,15 @@ interface AppDao {
     @Upsert
     suspend fun upsertLog(l: ItemLog)
 
+    @Query("SELECT * FROM item_log WHERE day = :d AND itemId = :id")
+    suspend fun log(d: String, id: Long): ItemLog?
+
+    @Query("SELECT * FROM item WHERE id = :id")
+    suspend fun item(id: Long): Item?
+
+    @Query("SELECT * FROM item_log WHERE day = :d")
+    fun logsFlow(d: String): Flow<List<ItemLog>>
+
     @Query("SELECT * FROM item_log WHERE day = :d")
     suspend fun logs(d: String): List<ItemLog>
 

@@ -7,18 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -35,31 +31,32 @@ import app.animo.data.Time
 import app.animo.logic.Aggregator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
+/** Registro del día: los mismos contadores que las notificaciones, más sustancias. Se guarda al tocar. */
 @Composable
 fun LogScreen(modifier: Modifier) {
     val ctx = LocalContext.current
     val dao = remember { Db.dao(ctx) }
     val scope = rememberCoroutineScope()
     val items by remember { dao.itemsFlow() }.collectAsState(initial = emptyList())
-    var offset by remember { mutableStateOf(0L) }
+    var offset by remember { mutableLongStateOf(0L) }
     val day = Time.today().minusDays(offset)
-    val amounts = remember { mutableStateMapOf<Long, Double>() }
-    var dayLog by remember { mutableStateOf<DayLog?>(null) }
-    var saved by remember { mutableStateOf(false) }
+    val logs by remember(day) { dao.logsFlow(day.toString()) }.collectAsState(initial = emptyList())
+    val amounts = logs.associate { it.itemId to it.amount }
 
-    LaunchedEffect(day) {
-        val (logs, dl) = withContext(Dispatchers.IO) { dao.logs(day.toString()) to dao.dayLog(day.toString()) }
-        amounts.clear()
-        logs.forEach { amounts[it.itemId] = it.amount }
-        dayLog = dl
-        saved = false
+    fun set(item: Item, value: Double) {
+        scope.launch(Dispatchers.IO) {
+            dao.upsertLog(ItemLog(day.toString(), item.id, value))
+            if (item.kind == Item.SUB) {
+                val dl = dao.dayLog(day.toString())
+                dao.upsertDayLog(DayLog(day.toString(), dl?.medsAt, System.currentTimeMillis()))
+            }
+            Reminders.ensure(ctx)
+            Aggregator.compute(ctx, day)
+        }
     }
 
     val active = items.filter { it.active && it.createdDay <= day.toString() }
-    val meds = active.filter { it.kind == Item.MED }
-    val subs = active.filter { it.kind == Item.SUB }
 
     Column(modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text("Registro del día", style = MaterialTheme.typography.headlineSmall)
@@ -69,56 +66,31 @@ fun LogScreen(modifier: Modifier) {
             TextButton(onClick = { if (offset > 0) offset-- }) { Text("→") }
         }
         if (active.isEmpty()) {
-            Text("Todavía no cargaste medicamentos ni sustancias. Agregalos en Ajustes.")
+            Text("No hay ítems activos. Agregalos en Ajustes.")
             return@Column
         }
-        if (meds.isNotEmpty()) {
-            Text("Medicación y suplementos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-            meds.forEach { m ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = (amounts[m.id] ?: 0.0) > 0,
-                        onCheckedChange = { amounts[m.id] = if (it) 1.0 else 0.0; saved = false },
-                    )
-                    Text(m.name)
-                }
-            }
-        }
-        if (subs.isNotEmpty()) {
-            Text("Sustancias (unidades)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-            subs.forEach { s ->
-                val v = amounts[s.id] ?: 0.0
+        listOf(Item.MED to "Diarias", Item.SUPP to "Suplementos", Item.SUB to "Sustancias (unidades)").forEach { (kind, title) ->
+            val group = active.filter { it.kind == kind }
+            if (group.isEmpty()) return@forEach
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            group.forEach { item ->
+                val v = amounts[item.id] ?: 0.0
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(s.name, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { amounts[s.id] = (v - 1).coerceAtLeast(0.0); saved = false }) { Text("−") }
-                    Text("%.0f".format(v), modifier = Modifier.padding(horizontal = 12.dp))
-                    OutlinedButton(onClick = { amounts[s.id] = v + 1; saved = false }) { Text("+") }
+                    Text("${item.glyph}  ${item.name}", modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { set(item, (v - 1).coerceAtLeast(0.0)) }) { Text("−") }
+                    val max = if (item.kind == Item.SUB) "" else " / ${item.maxPerDay}"
+                    Text("%.0f$max".format(v), modifier = Modifier.padding(horizontal = 12.dp))
+                    OutlinedButton(onClick = {
+                        val next = if (item.kind != Item.SUB && v + 1 > item.maxPerDay) 0.0 else v + 1
+                        set(item, next)
+                    }) { Text("+") }
                 }
             }
         }
-        Button(
-            modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
-            onClick = {
-                scope.launch(Dispatchers.IO) {
-                    val now = System.currentTimeMillis()
-                    active.forEach { dao.upsertLog(ItemLog(day.toString(), it.id, amounts[it.id] ?: 0.0)) }
-                    val dl = DayLog(
-                        day.toString(),
-                        medsAt = if (meds.isNotEmpty()) now else dayLog?.medsAt,
-                        subsAt = if (subs.isNotEmpty()) now else dayLog?.subsAt,
-                    )
-                    dao.upsertDayLog(dl)
-                    Reminders.ensure(ctx)
-                    Aggregator.compute(ctx, day)
-                    withContext(Dispatchers.Main) { dayLog = dl; saved = true }
-                }
-            },
-        ) { Text("Guardar registro") }
-        val status = when {
-            saved -> "Guardado."
-            dayLog?.medsAt != null || dayLog?.subsAt != null -> "Este día ya tiene registro. Podés corregirlo y volver a guardar."
-            else -> "Sin registro. Si no guardás, la medicación de este día cuenta como no tomada."
-        }
-        Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        Text(
+            "En la notificación, cada toque suma 1; al pasar del máximo vuelve a 0. Las diarias sin tocar cuentan como no tomadas.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 16.dp),
+        )
     }
 }

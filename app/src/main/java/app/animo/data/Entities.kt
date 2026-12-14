@@ -1,5 +1,6 @@
 package app.animo.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -36,7 +37,10 @@ data class NotifEvent(
     val amount: Double?,
 )
 
-/** Medicamento, suplemento o sustancia a registrar. kind = MED o SUB. */
+/**
+ * Ítem a registrar. kind: MED (diarias), SUPP (suplementos), SUB (sustancias).
+ * En MED y SUPP cada toque suma 1 y al pasar de [maxPerDay] vuelve a 0.
+ */
 @Entity(tableName = "item")
 data class Item(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -44,9 +48,18 @@ data class Item(
     val kind: String,
     val active: Boolean = true,
     val createdDay: String,
+    @ColumnInfo(defaultValue = "1") val maxPerDay: Int = 1,
+    val icon: String? = null,
 ) {
+    val glyph: String get() = icon ?: when (kind) {
+        MED -> "💊"
+        SUPP -> "⚡"
+        else -> "•"
+    }
+
     companion object {
         const val MED = "MED"
+        const val SUPP = "SUPP"
         const val SUB = "SUB"
     }
 }
