@@ -15,6 +15,8 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "0.5.0"
+        // Solo el procesador del Moto g05 (64 bits): el APK pesa mucho menos.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
