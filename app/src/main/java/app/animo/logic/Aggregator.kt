@@ -247,6 +247,16 @@ object Aggregator {
             out["away_h"] = away / Time.HOUR.toDouble()
             out["night_out_min"] = nightOut / Time.MIN.toDouble()
         }
+        Prefs.place(ctx, app.animo.data.Place.WORK)?.coords()?.let { w ->
+            var at = 0L
+            for (i in 0 until pts.size - 1) {
+                val p = pts[i]
+                val q = pts[i + 1]
+                if (haversineKm(p.lat, p.lon, w.first, w.second) <= 0.2 &&
+                    haversineKm(q.lat, q.lon, w.first, w.second) <= 0.2) at += min(q.ts - p.ts, 30 * Time.MIN)
+            }
+            out["work_h"] = at / Time.HOUR.toDouble()
+        }
         return out
     }
 

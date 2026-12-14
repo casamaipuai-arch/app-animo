@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,7 +22,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +122,13 @@ fun zColor(z: Double): Color = when {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
+private enum class Range(val label: String, val days: Int) {
+    YEAR("Anual", 365), D120("120 días", 120), D30("30 días", 30), WEEK("Semana", 7)
+}
+
+private val DOW = listOf("L", "M", "X", "J", "V", "S", "D")
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChartScreen(key: String, modifier: Modifier, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
@@ -115,39 +136,104 @@ fun ChartScreen(key: String, modifier: Modifier, onBack: () -> Unit) {
     val m = METRICS.first { it.key == key }
     val rows by remember { Db.dao(ctx).dailyFlow() }.collectAsState(initial = emptyList())
     val data = remember(rows) { rows.parsed() }
+    var range by rememberSaveable { mutableStateOf(Range.D30) }
     val today = Time.today()
-    val days = (59 downTo 0).map { today.minusDays(it.toLong()) }
-    val values = days.map { data[it.toString()]?.num(key) }
+    val days = (range.days - 1 downTo 0).map { today.minusDays(it.toLong()) }
+    val daily = days.map { data[it.toString()]?.num(key) }
+    // Anual: promedio por semana, para que se vea la tendencia y no el ruido de cada día.
+    val values: List<Double?> = if (range == Range.YEAR)
+        daily.chunked(7).map { w -> w.filterNotNull().takeIf { it.isNotEmpty() }?.average() }
+    else daily
     val known = values.filterNotNull()
-    val med = Stats.median(known.dropLast(1))
+    val med = Stats.median(daily.dropLast(1).filterNotNull())
     val line = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val measurer = rememberTextMeasurer()
+    val small = MaterialTheme.typography.labelSmall
 
     Column(modifier.fillMaxSize().padding(16.dp)) {
         TextButton(onClick = onBack) { Text("← Volver") }
         Text(m.label, style = MaterialTheme.typography.headlineSmall)
-        Text("Últimos 60 días. Línea punteada: tu mediana.", style = MaterialTheme.typography.bodySmall)
-        if (known.size < 2) {
-            Text("Todavía no hay suficientes datos.", modifier = Modifier.padding(top = 24.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Range.entries.forEachIndexed { i, r ->
+                SegmentedButton(
+                    selected = range == r,
+                    onClick = { range = r },
+                    shape = SegmentedButtonDefaults.itemShape(i, Range.entries.size),
+                    icon = {},
+                ) { Text(r.label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+            }
+        }
+        Text(
+            when (range) {
+                Range.YEAR -> "Último año, promedio por semana."
+                Range.WEEK -> "Últimos 7 días."
+                else -> "Últimos ${range.days} días."
+            } + " Línea punteada: tu mediana.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (known.isEmpty() || (range != Range.WEEK && known.size < 2)) {
+            Text("Todavía no hay suficientes datos para este rango.", modifier = Modifier.padding(top = 24.dp))
             return@Column
         }
-        val lo = minOf(known.min(), med ?: known.min())
-        val hi = maxOf(known.max(), med ?: known.max())
-        val span = (hi - lo).takeIf { it > 0 } ?: 1.0
-        Canvas(Modifier.fillMaxWidth().height(240.dp).padding(vertical = 16.dp)) {
-            fun x(i: Int) = size.width * i / (days.size - 1)
-            fun y(v: Double) = (size.height * (1 - (v - lo) / span)).toFloat()
-            med?.let {
-                drawLine(grid, Offset(0f, y(it)), Offset(size.width, y(it)), strokeWidth = 3f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)))
+
+        if (range == Range.WEEK) {
+            val top = maxOf(known.max(), med ?: 0.0)
+            val bottom = minOf(0.0, known.min())
+            val span = (top - bottom).takeIf { it > 0 } ?: 1.0
+            Canvas(Modifier.fillMaxWidth().height(260.dp).padding(vertical = 16.dp)) {
+                val labelH = 18.dp.toPx()
+                val chartH = size.height - 2 * labelH
+                val slot = size.width / 7
+                val barW = slot * 0.6f
+                fun y(v: Double) = (labelH + chartH * (1 - (v - bottom) / span)).toFloat()
+                med?.let {
+                    drawLine(grid, Offset(0f, y(it)), Offset(size.width, y(it)), strokeWidth = 3f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)))
+                }
+                days.forEachIndexed { i, d ->
+                    val cx = slot * i + slot / 2
+                    val v = values[i]
+                    if (v != null) {
+                        val y0 = y(maxOf(0.0, bottom))
+                        val y1 = y(v)
+                        drawRoundRect(
+                            line, topLeft = Offset(cx - barW / 2, minOf(y0, y1)),
+                            size = Size(barW, abs(y0 - y1).coerceAtLeast(2f)),
+                            cornerRadius = CornerRadius(6f, 6f),
+                        )
+                        val t = measurer.measure(fmtShort(v, m), small.copy(color = labelColor))
+                        drawText(t, topLeft = Offset(cx - t.size.width / 2, minOf(y0, y1) - t.size.height))
+                    }
+                    val dl = measurer.measure(DOW[d.dayOfWeek.value - 1], small.copy(color = labelColor))
+                    drawText(dl, topLeft = Offset(cx - dl.size.width / 2, size.height - dl.size.height))
+                }
             }
-            var prev: Offset? = null
-            values.forEachIndexed { i, v ->
-                if (v == null) { prev = null; return@forEachIndexed }
-                val p = Offset(x(i), y(v))
-                prev?.let { drawLine(line, it, p, strokeWidth = 4f) }
-                drawCircle(line, radius = 5f, center = p)
-                prev = p
+        } else {
+            val lo = minOf(known.min(), med ?: known.min())
+            val hi = maxOf(known.max(), med ?: known.max())
+            val span = (hi - lo).takeIf { it > 0 } ?: 1.0
+            val dots = range == Range.D30
+            Canvas(Modifier.fillMaxWidth().height(240.dp).padding(vertical = 16.dp)) {
+                fun x(i: Int) = size.width * i / (values.size - 1).coerceAtLeast(1)
+                fun y(v: Double) = (size.height * (1 - (v - lo) / span)).toFloat()
+                med?.let {
+                    drawLine(grid, Offset(0f, y(it)), Offset(size.width, y(it)), strokeWidth = 3f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)))
+                }
+                // Tramos continuos (sin días faltantes), cada uno como curva suave.
+                val segments = mutableListOf<MutableList<Offset>>()
+                var cur: MutableList<Offset>? = null
+                values.forEachIndexed { i, v ->
+                    if (v == null) { cur = null; return@forEachIndexed }
+                    val c = cur ?: mutableListOf<Offset>().also { cur = it; segments += it }
+                    c += Offset(x(i), y(v))
+                }
+                for (pts in segments) {
+                    drawPath(smoothPath(pts, size.height), line, style = Stroke(width = if (dots) 4f else 3.5f, cap = StrokeCap.Round))
+                    if (dots || pts.size == 1) pts.forEach { drawCircle(line, radius = 5f, center = it) }
+                }
             }
         }
         Row {
@@ -156,4 +242,27 @@ fun ChartScreen(key: String, modifier: Modifier, onBack: () -> Unit) {
             Text("máx ${fmt(known.max(), m)}", style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+private fun fmtShort(v: Double, m: MetricDef): String {
+    if (m.key == "bed_h" || m.key == "wake_h") return fmt(v, m)
+    return if (m.decimals == 0 || abs(v) >= 100) "%,.0f".format(v) else "%,.${m.decimals}f".format(v)
+}
+
+/** Curva Catmull-Rom (suavizada a la mitad) que pasa por todos los puntos. */
+private fun smoothPath(p: List<Offset>, maxY: Float): Path {
+    val path = Path()
+    if (p.isEmpty()) return path
+    path.moveTo(p[0].x, p[0].y)
+    val k = 0.14f // 1/6 sería Catmull-Rom completo; un poco menos para que la curva no exagere los picos
+    for (i in 0 until p.size - 1) {
+        val p0 = p[maxOf(i - 1, 0)]
+        val p1 = p[i]
+        val p2 = p[i + 1]
+        val p3 = p[minOf(i + 2, p.size - 1)]
+        val c1 = Offset(p1.x + (p2.x - p0.x) * k, (p1.y + (p2.y - p0.y) * k).coerceIn(0f, maxY))
+        val c2 = Offset(p2.x - (p3.x - p1.x) * k, (p2.y - (p3.y - p1.y) * k).coerceIn(0f, maxY))
+        path.cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
+    }
+    return path
 }

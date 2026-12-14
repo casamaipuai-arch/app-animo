@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +47,7 @@ import app.animo.collect.Reminders
 import app.animo.collect.TrackerService
 import app.animo.data.Db
 import app.animo.data.Item
+import app.animo.data.Place
 import app.animo.data.Prefs
 import app.animo.data.Time
 import app.animo.logic.Aggregator
@@ -184,15 +186,61 @@ fun SettingsScreen(modifier: Modifier) {
             }
         } }
 
-        // ---------- Casa ----------
-        Section("Casa")
-        val home = remember(tick) { Prefs.home(ctx) }
+        // ---------- Lugares ----------
+        Section("Lugares")
         Text(
-            if (home == null) "Sin marcar: se estima sola con dónde estás de madrugada."
-            else "Marcada. Se usa para \"horas fuera de casa\" y \"fuera de casa de noche\".",
+            "Parate en el lugar y tocá \"Estoy acá\". Casa se usa para \"horas fuera de casa\" y Trabajo para \"horas en el trabajo\" (radio de 200 m).",
             style = MaterialTheme.typography.bodySmall,
         )
-        OutlinedButton(onClick = { markHome(ctx) { msg = it; tick++ } }) { Text("Estoy en casa: marcar esta ubicación") }
+        val places = remember(tick) { Prefs.places(ctx) }
+        var marking by remember { mutableStateOf<String?>(null) }
+        var placeMsg by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var adding by remember { mutableStateOf(false) }
+        places.forEach { pl ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text((if (pl.coords() != null) "✓ " else "○ ") + pl.name)
+                    Text(
+                        when {
+                            marking == pl.id -> "Buscando ubicación…"
+                            placeMsg?.first == pl.id -> placeMsg!!.second
+                            pl.coords() != null -> "Marcada" + (pl.markedAt?.let { " el " + whenStr(it) } ?: "")
+                            pl.id == Place.HOME -> "Sin marcar: mientras tanto se estima con dónde estás de madrugada."
+                            else -> "Sin marcar."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (pl.coords() != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(enabled = marking == null, onClick = {
+                    marking = pl.id
+                    markPlace(ctx, pl.id) { r -> marking = null; placeMsg = pl.id to r; tick++ }
+                }) { Text(if (pl.coords() != null) "Volver a marcar" else "Estoy acá") }
+                if (pl.id != Place.HOME && pl.id != Place.WORK) TextButton(onClick = {
+                    Prefs.removePlace(ctx, pl.id); tick++
+                }) { Text("Quitar") }
+            }
+        }
+        OutlinedButton(modifier = Modifier.padding(top = 8.dp), onClick = { adding = true }) { Text("+ Añadir otro") }
+        if (adding) {
+            var newName by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { adding = false },
+                title = { Text("Nuevo lugar") },
+                text = {
+                    OutlinedTextField(
+                        value = newName, onValueChange = { newName = it }, singleLine = true,
+                        label = { Text("Nombre (ej. gimnasio, casa de mamá)") },
+                    )
+                },
+                confirmButton = {
+                    TextButton(enabled = newName.isNotBlank(), onClick = {
+                        Prefs.addPlace(ctx, newName.trim()); adding = false; tick++
+                    }) { Text("Agregar") }
+                },
+                dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancelar") } },
+            )
+        }
 
         // ---------- Datos ----------
         Section("Datos")
@@ -230,14 +278,25 @@ private fun PermRow(label: String, ok: Boolean, onGrant: () -> Unit) {
     }
 }
 
+private fun whenStr(ms: Long): String =
+    java.time.Instant.ofEpochMilli(ms).atZone(Time.zone)
+        .format(java.time.format.DateTimeFormatter.ofPattern("d/M 'a las' HH:mm"))
+
 @SuppressLint("MissingPermission")
-private fun markHome(ctx: Context, done: (String) -> Unit) {
-    if (!granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) { done("Primero activá la ubicación precisa."); return }
-    LocationServices.getFusedLocationProviderClient(ctx)
-        .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+private fun markPlace(ctx: Context, id: String, done: (String) -> Unit) {
+    if (!granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) { done("Primero activá la ubicación precisa (arriba, en Permisos)."); return }
+    val client = LocationServices.getFusedLocationProviderClient(ctx)
+    fun save(lat: Double, lon: Double, acc: Float) {
+        Prefs.setPlace(ctx, id, lat, lon)
+        done("Marcada recién (precisión ±${acc.toInt()} m).")
+    }
+    client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
         .addOnSuccessListener { loc ->
-            if (loc == null) done("No pude obtener la ubicación. Probá de nuevo.")
-            else { Prefs.setHome(ctx, loc.latitude, loc.longitude); done("Casa marcada.") }
+            if (loc != null) save(loc.latitude, loc.longitude, loc.accuracy)
+            else client.lastLocation.addOnSuccessListener { last ->
+                if (last != null) save(last.latitude, last.longitude, last.accuracy)
+                else done("No pude obtener la ubicación. ¿Está prendido el GPS?")
+            }.addOnFailureListener { done("No pude obtener la ubicación.") }
         }
         .addOnFailureListener { done("No pude obtener la ubicación.") }
 }

@@ -25,6 +25,7 @@ val METRICS = listOf(
     MetricDef("km", "Distancia recorrida", "km", 1),
     MetricDef("radius_km", "Radio de movimiento", "km", 1),
     MetricDef("away_h", "Horas fuera de casa", "h", 1),
+    MetricDef("work_h", "Horas en el trabajo", "h", 1),
     MetricDef("night_out_min", "Fuera de casa de noche", "min"),
     MetricDef("wa_in", "Mensajes recibidos (WhatsApp)", ""),
     MetricDef("wa_senders", "Personas que te escribieron", ""),

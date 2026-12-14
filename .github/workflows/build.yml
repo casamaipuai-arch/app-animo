@@ -27,9 +27,9 @@ jobs:
           name: animo-apk
           path: animo-${{ github.run_number }}.apk
       - name: Publicar versión
-        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: Ánimo build ${{ github.run_number }}
           files: animo-${{ github.run_number }}.apk
