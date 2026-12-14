@@ -120,10 +120,15 @@ fun SettingsScreen(modifier: Modifier) {
             ctx.startActivity(i)
         }
         Text(
-            "Si Android dice \"ajuste restringido\" al activar el acceso a notificaciones: Ajustes del teléfono → Apps → Ánimo → menú ⋮ → Permitir ajustes restringidos.",
+            "Si Android dice que se negó el acceso o que es un ajuste restringido: abrí la info de la app, tocá ⋮ arriba a la derecha → Permitir configuración restringida, y volvé a activar.",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp),
         )
+        TextButton(onClick = {
+            ctx.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+            )
+        }) { Text("Abrir info de la app") }
 
         // ---------- Ítems ----------
         Section("Diarias, suplementos y sustancias")
