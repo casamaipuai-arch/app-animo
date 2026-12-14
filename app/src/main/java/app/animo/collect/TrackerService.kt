@@ -20,6 +20,7 @@ import app.animo.App
 import app.animo.MainActivity
 import app.animo.R
 import app.animo.data.Db
+import app.animo.data.Prefs
 import app.animo.data.StepSample
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,9 @@ import kotlinx.coroutines.launch
 class TrackerService : Service(), SensorEventListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var lastSaved = 0L
+    private var notif: android.app.Notification? = null
+    /** El servicio arrancó con la app abierta y tiene acceso al micrófono (Android no lo da si arranca solo al prender). */
+    @Volatile private var micReady = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,6 +56,7 @@ class TrackerService : Service(), SensorEventListener {
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setContentIntent(open)
             .build()
+        notif = n
         try {
             ServiceCompat.startForeground(
                 this, 1, n,
@@ -68,12 +73,29 @@ class TrackerService : Service(), SensorEventListener {
         scope.launch {
             while (isActive) {
                 runCatching { Reminders.ensure(this@TrackerService) }
+                runCatching { SoundCheck.maybeRun(this@TrackerService, micReady) }
                 delay(15 * 60_000L)
             }
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Con la app en pantalla se puede sumar el micrófono al servicio; queda mientras el servicio viva.
+        val n = notif
+        if (intent?.getBooleanExtra(EXTRA_UI, false) == true && n != null && Build.VERSION.SDK_INT >= 34) {
+            if (Prefs.soundOn(this) && SoundCheck.micGranted(this)) {
+                micReady = runCatching {
+                    ServiceCompat.startForeground(
+                        this, 1, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                    )
+                }.isSuccess
+            }
+        } else if (intent?.getBooleanExtra(EXTRA_UI, false) == true && Build.VERSION.SDK_INT < 34) {
+            micReady = SoundCheck.micGranted(this)
+        }
+        return START_STICKY
+    }
 
     override fun onSensorChanged(e: SensorEvent) {
         val now = System.currentTimeMillis()
@@ -92,12 +114,17 @@ class TrackerService : Service(), SensorEventListener {
     }
 
     companion object {
-        fun start(ctx: Context) {
+        private const val EXTRA_UI = "ui"
+
+        /** [fromUi]: llamado con la app abierta (permite activar el micrófono). */
+        fun start(ctx: Context, fromUi: Boolean = false) {
             val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACTIVITY_RECOGNITION) ==
                 PackageManager.PERMISSION_GRANTED
             if (!ok) return
             runCatching {
-                ContextCompat.startForegroundService(ctx, Intent(ctx, TrackerService::class.java))
+                ContextCompat.startForegroundService(
+                    ctx, Intent(ctx, TrackerService::class.java).putExtra(EXTRA_UI, fromUi)
+                )
             }
         }
     }

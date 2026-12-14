@@ -13,6 +13,26 @@ object Prefs {
     fun reminderHour(ctx: Context): Int = p(ctx).getInt("reminder_hour", 9)
     fun setReminderHour(ctx: Context, h: Int) = p(ctx).edit().putInt("reminder_hour", h.coerceIn(0, 23)).apply()
 
+    /** Primer día con registro de reproducción de audio (desde que el listener la empezó a mirar). */
+    fun playSince(ctx: Context): String? = p(ctx).getString("play_since", null)
+    fun markPlaySince(ctx: Context) {
+        if (playSince(ctx) == null) p(ctx).edit().putString("play_since", Time.today().toString()).apply()
+    }
+
+    /** Wifi de casa (nombres de red). Conectado a uno = estás en casa. */
+    fun homeWifis(ctx: Context): Set<String> = p(ctx).getStringSet("home_wifis", emptySet())!!.toSet()
+    fun setHomeWifis(ctx: Context, s: Set<String>) = p(ctx).edit().putStringSet("home_wifis", s).apply()
+
+    /** Escucha de sonido ambiente activada. */
+    fun soundOn(ctx: Context): Boolean = p(ctx).getBoolean("sound_on", false)
+    fun setSoundOn(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean("sound_on", on).apply()
+
+    /** Preguntas "¿qué estabas haciendo?" hechas hoy (máximo 3 por día). */
+    fun asksToday(ctx: Context): Int =
+        if (p(ctx).getString("ask_day", null) == Time.today().toString()) p(ctx).getInt("ask_n", 0) else 0
+    fun countAsk(ctx: Context) = p(ctx).edit()
+        .putString("ask_day", Time.today().toString()).putInt("ask_n", asksToday(ctx) + 1).apply()
+
     /** Casa marcada a mano (o null si todavía no se marcó). */
     fun home(ctx: Context): Pair<Double, Double>? =
         places(ctx).firstOrNull { it.id == Place.HOME }?.coords()

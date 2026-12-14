@@ -92,3 +92,31 @@ data class Daily(
     @PrimaryKey val day: String,
     val values: String,
 )
+
+/** Tramo en que una app estuvo reproduciendo audio (Spotify, YouTube Music, podcasts...). */
+@Entity(tableName = "play_interval", indices = [Index(value = ["start"])])
+data class PlayInterval(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val pkg: String,
+    val start: Long,
+    val end: Long,
+)
+
+/**
+ * Resultado de una escucha de 30 s. Nunca se guarda el audio: solo qué fracción de la
+ * escucha el clasificador del teléfono reconoció como voz, música, TV o silencio.
+ * [still]: en casa, quieto, en horario activo (la condición para escuchar).
+ * [tag]: lo que respondiste a "¿qué estabas haciendo?", si respondiste.
+ */
+@Entity(tableName = "sound_sample", indices = [Index(value = ["ts"])])
+data class SoundSample(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val ts: Long,
+    val speech: Double,
+    val music: Double,
+    val tv: Double,
+    val silence: Double,
+    val db: Double,
+    val top: String?,
+    val tag: String?,
+)

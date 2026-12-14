@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,7 +45,8 @@ import androidx.compose.ui.unit.dp
 import app.animo.data.Daily
 import app.animo.data.Db
 import app.animo.data.Time
-import app.animo.logic.METRICS
+import app.animo.data.CustomSignals
+import app.animo.data.allMetrics
 import app.animo.logic.MetricDef
 import app.animo.logic.Stats
 import org.json.JSONObject
@@ -70,8 +72,9 @@ private fun base(data: Map<String, JSONObject>, key: String, day: LocalDate): Li
     (1..28).mapNotNull { data[day.minusDays(it.toLong()).toString()]?.num(key) }
 
 @Composable
-fun SignalsScreen(modifier: Modifier, onOpen: (String) -> Unit) {
+fun SignalsScreen(modifier: Modifier, onOpen: (String) -> Unit, onCreate: () -> Unit) {
     val ctx = LocalContext.current
+    val metrics = remember { allMetrics(ctx) }
     val rows by remember { Db.dao(ctx).dailyFlow() }.collectAsState(initial = emptyList())
     val data = remember(rows) { rows.parsed() }
     val yesterday = Time.today().minusDays(1)
@@ -88,7 +91,7 @@ fun SignalsScreen(modifier: Modifier, onOpen: (String) -> Unit) {
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
-        items(METRICS) { m ->
+        items(metrics, key = { it.key }) { m ->
             val y = data[yesterday.toString()]?.num(m.key)
             val t = data[today.toString()]?.num(m.key)
             val b = base(data, m.key, yesterday)
@@ -112,6 +115,11 @@ fun SignalsScreen(modifier: Modifier, onOpen: (String) -> Unit) {
             }
             HorizontalDivider()
         }
+        item {
+            OutlinedButton(onClick = onCreate, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+                Text("+ Crear señal")
+            }
+        }
     }
 }
 
@@ -133,7 +141,9 @@ private val DOW = listOf("L", "M", "X", "J", "V", "S", "D")
 fun ChartScreen(key: String, modifier: Modifier, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
-    val m = METRICS.first { it.key == key }
+    val m = remember(key) { allMetrics(ctx).firstOrNull { it.key == key } ?: MetricDef(key, key, "") }
+    val custom = remember(key) { CustomSignals.all(ctx).firstOrNull { it.key == key } }
+    var confirmDelete by remember { mutableStateOf(false) }
     val rows by remember { Db.dao(ctx).dailyFlow() }.collectAsState(initial = emptyList())
     val data = remember(rows) { rows.parsed() }
     var range by rememberSaveable { mutableStateOf(Range.D30) }
@@ -155,6 +165,12 @@ fun ChartScreen(key: String, modifier: Modifier, onBack: () -> Unit) {
     Column(modifier.fillMaxSize().padding(16.dp)) {
         TextButton(onClick = onBack) { Text("← Volver") }
         Text(m.label, style = MaterialTheme.typography.headlineSmall)
+        if (custom != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(custom.describe(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            if (confirmDelete) TextButton(onClick = { CustomSignals.remove(ctx, custom.id); onBack() }) {
+                Text("Sí, borrar", color = MaterialTheme.colorScheme.error)
+            } else TextButton(onClick = { confirmDelete = true }) { Text("Borrar señal") }
+        }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Range.entries.forEachIndexed { i, r ->
                 SegmentedButton(

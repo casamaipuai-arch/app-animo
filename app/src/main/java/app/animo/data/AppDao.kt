@@ -96,4 +96,29 @@ interface AppDao {
 
     @Query("DELETE FROM notif_event WHERE ts < :t")
     suspend fun pruneNotifs(t: Long)
+
+    @Insert
+    suspend fun insertPlay(p: PlayInterval)
+
+    /** Tramos que se superponen con [a, b). */
+    @Query("SELECT * FROM play_interval WHERE `end` > :a AND start < :b")
+    suspend fun plays(a: Long, b: Long): List<PlayInterval>
+
+    @Query("DELETE FROM play_interval WHERE `end` < :t")
+    suspend fun prunePlays(t: Long)
+
+    @Insert
+    suspend fun insertSound(s: SoundSample): Long
+
+    @Query("SELECT * FROM sound_sample WHERE ts >= :a AND ts < :b ORDER BY ts")
+    suspend fun sounds(a: Long, b: Long): List<SoundSample>
+
+    @Query("UPDATE sound_sample SET tag = :tag WHERE id = :id")
+    suspend fun tagSound(id: Long, tag: String)
+
+    @Query("SELECT COUNT(*) FROM sound_sample WHERE ts >= :a AND tag IS NOT NULL")
+    suspend fun taggedSince(a: Long): Int
+
+    @Query("SELECT * FROM sound_sample ORDER BY ts")
+    suspend fun allSounds(): List<SoundSample>
 }

@@ -13,8 +13,8 @@ android {
         applicationId = "app.animo"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
     }
 
     signingConfigs {
@@ -48,6 +48,10 @@ android {
     buildFeatures {
         compose = true
     }
+    androidResources {
+        // El modelo de sonido se lee directo del APK; no se puede comprimir.
+        noCompress += "tflite"
+    }
 }
 
 ksp {
@@ -75,4 +79,6 @@ dependencies {
 
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // Clasificador de sonido que corre en el teléfono (YAMNet). El modelo se baja al compilar (ver build.yml).
+    implementation("com.google.mediapipe:tasks-audio:0.10.14")
 }
