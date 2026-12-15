@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -46,10 +48,12 @@ import app.animo.collect.Reminders
 import app.animo.collect.TrackerService
 import app.animo.data.Db
 import app.animo.data.Item
+import app.animo.data.Place
 import app.animo.data.Prefs
 import app.animo.data.Time
 import app.animo.logic.Aggregator
-import app.animo.logic.METRICS
+import app.animo.data.allMetrics
+import app.animo.collect.SoundCheck
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.Dispatchers
@@ -71,13 +75,25 @@ fun SettingsScreen(modifier: Modifier) {
 
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         tick++
-        TrackerService.start(ctx)
+        TrackerService.start(ctx, fromUi = true)
         LocationTracking.start(ctx)
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch(Dispatchers.IO) {
             val csv = buildCsv(ctx)
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray()) }
+            withContext(Dispatchers.Main) { msg = "Exportado." }
+        }
+    }
+
+    val exportSounds = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+            val sb = StringBuilder("fecha_hora,voz,musica,tv,silencio,db,lo_que_respondiste,clasificador\n")
+            dao.allSounds().forEach { x ->
+                val t = java.time.Instant.ofEpochMilli(x.ts).atZone(Time.zone).toLocalDateTime()
+                sb.append("$t,${x.speech},${x.music},${x.tv},${x.silence},${"%.1f".format(java.util.Locale.US, x.db)},${x.tag ?: ""},\"${x.top.orEmpty().replace("\"", "'")}\"\n")
+            }
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray()) }
             withContext(Dispatchers.Main) { msg = "Exportado." }
         }
     }
@@ -106,7 +122,7 @@ fun SettingsScreen(modifier: Modifier) {
             ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }
         PermRow(
-            "Acceso a notificaciones (WhatsApp, MercadoPago)",
+            "Acceso a notificaciones (WhatsApp, MercadoPago, audio)",
             NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName),
         ) {
             ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -184,15 +200,117 @@ fun SettingsScreen(modifier: Modifier) {
             }
         } }
 
-        // ---------- Casa ----------
-        Section("Casa")
-        val home = remember(tick) { Prefs.home(ctx) }
+        // ---------- Lugares ----------
+        Section("Lugares")
         Text(
-            if (home == null) "Sin marcar: se estima sola con dónde estás de madrugada."
-            else "Marcada. Se usa para \"horas fuera de casa\" y \"fuera de casa de noche\".",
+            "Parate en el lugar y tocá \"Estoy acá\". Casa se usa para \"horas fuera de casa\" y Trabajo para \"horas en el trabajo\" (radio de 200 m).",
             style = MaterialTheme.typography.bodySmall,
         )
-        OutlinedButton(onClick = { markHome(ctx) { msg = it; tick++ } }) { Text("Estoy en casa: marcar esta ubicación") }
+        val places = remember(tick) { Prefs.places(ctx) }
+        var marking by remember { mutableStateOf<String?>(null) }
+        var placeMsg by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var adding by remember { mutableStateOf(false) }
+        places.forEach { pl ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text((if (pl.coords() != null) "✓ " else "○ ") + pl.name)
+                    Text(
+                        when {
+                            marking == pl.id -> "Buscando ubicación…"
+                            placeMsg?.first == pl.id -> placeMsg!!.second
+                            pl.coords() != null -> "Marcada" + (pl.markedAt?.let { " el " + whenStr(it) } ?: "")
+                            pl.id == Place.HOME -> "Sin marcar: mientras tanto se estima con dónde estás de madrugada."
+                            else -> "Sin marcar."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (pl.coords() != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(enabled = marking == null, onClick = {
+                    marking = pl.id
+                    markPlace(ctx, pl.id) { r -> marking = null; placeMsg = pl.id to r; tick++ }
+                }) { Text(if (pl.coords() != null) "Volver a marcar" else "Estoy acá") }
+                if (pl.id != Place.HOME && pl.id != Place.WORK) TextButton(onClick = {
+                    Prefs.removePlace(ctx, pl.id); tick++
+                }) { Text("Quitar") }
+            }
+        }
+        OutlinedButton(modifier = Modifier.padding(top = 8.dp), onClick = { adding = true }) { Text("+ Añadir otro") }
+        if (adding) {
+            var newName by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { adding = false },
+                title = { Text("Nuevo lugar") },
+                text = {
+                    OutlinedTextField(
+                        value = newName, onValueChange = { newName = it }, singleLine = true,
+                        label = { Text("Nombre (ej. gimnasio, casa de mamá)") },
+                    )
+                },
+                confirmButton = {
+                    TextButton(enabled = newName.isNotBlank(), onClick = {
+                        Prefs.addPlace(ctx, newName.trim()); adding = false; tick++
+                    }) { Text("Agregar") }
+                },
+                dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancelar") } },
+            )
+        }
+
+        // ---------- Escucha ----------
+        Section("Escucha de sonido (tiempo muerto solo)")
+        Text(
+            "Cada 15 min, solo si estás en casa, quieto y entre las 10 y las 23, escucha 30 s. " +
+                "Un clasificador que corre en el teléfono dice si hubo voces, música, TV o silencio; el audio se descarta al instante. " +
+                "Mientras escucha, Android muestra el punto verde del micrófono.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val soundOn = remember(tick) { Prefs.soundOn(ctx) }
+        val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) { Prefs.setSoundOn(ctx, true); TrackerService.start(ctx, fromUi = true) }
+            else msg = "Sin permiso de micrófono no puede escuchar."
+            tick++
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Activada", modifier = Modifier.weight(1f))
+            Switch(checked = soundOn && SoundCheck.micGranted(ctx), onCheckedChange = { on ->
+                if (on && !SoundCheck.micGranted(ctx)) mic.launch(Manifest.permission.RECORD_AUDIO)
+                else { Prefs.setSoundOn(ctx, on); TrackerService.start(ctx, fromUi = true); tick++ }
+            })
+        }
+        val why by produceState(initialValue = "", tick) { value = withContext(Dispatchers.IO) { SoundCheck.conditions(ctx).reason } }
+        val todayChecks by produceState(initialValue = 0, tick) {
+            value = withContext(Dispatchers.IO) {
+                dao.sounds(Time.start(Time.today()), Time.start(Time.today().plusDays(1))).size
+            }
+        }
+        if (soundOn) Text(
+            "Ahora: $why. Escuchas de hoy: $todayChecks.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+        )
+
+        Text("Wifi de casa", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+        Text(
+            "Conectado a uno de estos = estás en casa, aunque el GPS no sea preciso adentro.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val wifis = remember(tick) { Prefs.homeWifis(ctx) }
+        wifis.sorted().forEach { w ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("📶  $w", modifier = Modifier.weight(1f))
+                TextButton(onClick = { Prefs.setHomeWifis(ctx, wifis - w); tick++ }) { Text("Quitar") }
+            }
+        }
+        val current = remember(tick) { SoundCheck.currentWifi(ctx) }
+        when {
+            current == null -> Text(
+                "No veo a qué wifi estás conectado (hace falta estar conectado, con la ubicación precisa activada).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            current in wifis -> Text("Conectado a $current (ya está en la lista).", style = MaterialTheme.typography.bodySmall)
+            else -> OutlinedButton(onClick = { Prefs.setHomeWifis(ctx, wifis + current); tick++ }) {
+                Text("+ Agregar \"$current\"")
+            }
+        }
 
         // ---------- Datos ----------
         Section("Datos")
@@ -207,6 +325,9 @@ fun SettingsScreen(modifier: Modifier) {
                 }
             }) { Text("Recalcular") }
         }
+        OutlinedButton(modifier = Modifier.padding(top = 8.dp), onClick = {
+            exportSounds.launch("animo-escuchas-${Time.today()}.csv")
+        }) { Text("Exportar escuchas (CSV)") }
         Text(
             "Todo queda cifrado en el teléfono. La app no tiene permiso de internet.",
             style = MaterialTheme.typography.bodySmall,
@@ -230,14 +351,25 @@ private fun PermRow(label: String, ok: Boolean, onGrant: () -> Unit) {
     }
 }
 
+private fun whenStr(ms: Long): String =
+    java.time.Instant.ofEpochMilli(ms).atZone(Time.zone)
+        .format(java.time.format.DateTimeFormatter.ofPattern("d/M 'a las' HH:mm"))
+
 @SuppressLint("MissingPermission")
-private fun markHome(ctx: Context, done: (String) -> Unit) {
-    if (!granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) { done("Primero activá la ubicación precisa."); return }
-    LocationServices.getFusedLocationProviderClient(ctx)
-        .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+private fun markPlace(ctx: Context, id: String, done: (String) -> Unit) {
+    if (!granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) { done("Primero activá la ubicación precisa (arriba, en Permisos)."); return }
+    val client = LocationServices.getFusedLocationProviderClient(ctx)
+    fun save(lat: Double, lon: Double, acc: Float) {
+        Prefs.setPlace(ctx, id, lat, lon)
+        done("Marcada recién (precisión ±${acc.toInt()} m).")
+    }
+    client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
         .addOnSuccessListener { loc ->
-            if (loc == null) done("No pude obtener la ubicación. Probá de nuevo.")
-            else { Prefs.setHome(ctx, loc.latitude, loc.longitude); done("Casa marcada.") }
+            if (loc != null) save(loc.latitude, loc.longitude, loc.accuracy)
+            else client.lastLocation.addOnSuccessListener { last ->
+                if (last != null) save(last.latitude, last.longitude, last.accuracy)
+                else done("No pude obtener la ubicación. ¿Está prendido el GPS?")
+            }.addOnFailureListener { done("No pude obtener la ubicación.") }
         }
         .addOnFailureListener { done("No pude obtener la ubicación.") }
 }
@@ -248,13 +380,14 @@ private suspend fun buildCsv(ctx: Context): String {
     val items = dao.allItems()
     val logs = dao.allLogs().groupBy { it.day }
     val sb = StringBuilder()
-    sb.append("dia,").append(METRICS.joinToString(",") { it.key })
+    val metrics = allMetrics(ctx)
+    sb.append("dia,").append(metrics.joinToString(",") { it.key })
     items.forEach { sb.append(",\"").append(it.name.replace("\"", "'")).append('"') }
     sb.append('\n')
     rows.forEach { r ->
         val j = JSONObject(r.values)
         sb.append(r.day)
-        METRICS.forEach { m -> sb.append(',').append(if (j.has(m.key)) j.optDouble(m.key).toString() else "") }
+        metrics.forEach { m -> sb.append(',').append(if (j.has(m.key)) j.optDouble(m.key).toString() else "") }
         val dayLogs = logs[r.day].orEmpty().associateBy { it.itemId }
         items.forEach { sb.append(',').append(dayLogs[it.id]?.amount?.toString() ?: "") }
         sb.append('\n')

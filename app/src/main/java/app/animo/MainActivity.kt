@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        TrackerService.start(this)
+        TrackerService.start(this, fromUi = true)
         LocationTracking.start(this)
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { Aggregator.computeRecent(this@MainActivity, days = 7) }

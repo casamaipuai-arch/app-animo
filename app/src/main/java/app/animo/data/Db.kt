@@ -18,8 +18,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 @Database(
-    entities = [StepSample::class, LocSample::class, NotifEvent::class, Item::class, ItemLog::class, DayLog::class, Daily::class],
-    version = 2,
+    entities = [StepSample::class, LocSample::class, NotifEvent::class, Item::class, ItemLog::class, DayLog::class, Daily::class,
+        PlayInterval::class, SoundSample::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -30,6 +31,22 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE item ADD COLUMN maxPerDay INTEGER NOT NULL DEFAULT 1")
         db.execSQL("ALTER TABLE item ADD COLUMN icon TEXT")
+    }
+}
+
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `play_interval` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`pkg` TEXT NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_interval_start` ON `play_interval` (`start`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sound_sample` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`ts` INTEGER NOT NULL, `speech` REAL NOT NULL, `music` REAL NOT NULL, `tv` REAL NOT NULL, " +
+                "`silence` REAL NOT NULL, `db` REAL NOT NULL, `top` TEXT, `tag` TEXT)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_sound_sample_ts` ON `sound_sample` (`ts`)")
     }
 }
 
@@ -47,7 +64,7 @@ object Db {
         val pass = DbKey.get(ctx)
         return Room.databaseBuilder(ctx, AppDb::class.java, "animo.db")
             .openHelperFactory(SupportOpenHelperFactory(pass))
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
 }

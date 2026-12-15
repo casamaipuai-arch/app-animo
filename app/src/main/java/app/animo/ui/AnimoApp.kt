@@ -27,6 +27,7 @@ fun AnimoApp(tab: MutableIntState) {
     val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
     MaterialTheme(colorScheme = colors) {
         var chartKey by remember { mutableStateOf<String?>(null) }
+        var creating by remember { mutableStateOf(false) }
         Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -38,7 +39,7 @@ fun AnimoApp(tab: MutableIntState) {
                     items.forEach { (label, icon, i) ->
                         NavigationBarItem(
                             selected = tab.intValue == i,
-                            onClick = { tab.intValue = i; chartKey = null },
+                            onClick = { tab.intValue = i; chartKey = null; creating = false },
                             icon = { Icon(icon, contentDescription = label) },
                             label = { Text(label) },
                         )
@@ -49,8 +50,9 @@ fun AnimoApp(tab: MutableIntState) {
             val m = Modifier.padding(pad)
             val key = chartKey
             when {
+                creating -> CreateSignalScreen(m) { creating = false }
                 key != null -> ChartScreen(key, m) { chartKey = null }
-                tab.intValue == 0 -> SignalsScreen(m) { chartKey = it }
+                tab.intValue == 0 -> SignalsScreen(m, onOpen = { chartKey = it }, onCreate = { creating = true })
                 tab.intValue == 1 -> LogScreen(m)
                 else -> SettingsScreen(m)
             }
