@@ -98,6 +98,7 @@ object SoundCheck {
             db = -999.0, top = if (!micReady) "sin acceso al micrófono" else if (busy) "micrófono ocupado" else "error", tag = null,
         )
         val id = dao.insertSound(sample)
+        if (!micReady && micGranted(ctx)) askReopen(ctx)
         if (r != null && !Aggregator.hasVoices(r) && Prefs.asksToday(ctx) < 3 && Random.nextDouble() < 0.35) {
             Prefs.countAsk(ctx)
             ask(ctx, id)
@@ -195,6 +196,29 @@ object SoundCheck {
             b.addAction(0, label, pi)
         }
         runCatching { NotificationManagerCompat.from(ctx).notify(NOTIF_ID, b.build()) }
+    }
+
+    /**
+     * Android no deja sumar el micrófono a un servicio que arrancó solo (al prender el teléfono
+     * o si el sistema lo reinició). Abrir la app lo reactiva; se avisa una vez por día.
+     */
+    private fun askReopen(ctx: Context) {
+        val sp = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+        val today = Time.today().toString()
+        if (sp.getString("reopen_day", null) == today) return
+        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
+        sp.edit().putString("reopen_day", today).apply()
+        val open = PendingIntent.getActivity(
+            ctx, 78, Intent(ctx, app.animo.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(ctx, App.CH_ASK)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("La escucha está en pausa")
+            .setContentText("Tocá para abrir Ánimo y reactivarla (Android la frena después de reiniciar).")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(78, n) }
     }
 
     class TagReceiver : BroadcastReceiver() {
